@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.Meta.Title}}</title>
+    <meta name="description" content="{{.Meta.Description}}">
+    
+    <!-- Canonical URL -->
+    {{if .Content.CanonicalURL}}
+    <link rel="canonical" href="{{.Content.CanonicalURL}}">
+    {{else}}
+    <link rel="canonical" href="{{.Site.BaseURL}}{{if .Content.RoutePath}}{{.Content.RoutePath}}{{else}}/{{.Content.Slug}}{{end}}">
+    {{end}}
+    
+    <!-- Robots directive -->
+    {{if .Content.MetaRobots}}
+    <meta name="robots" content="{{.Content.MetaRobots}}">
+    {{else}}
+    <meta name="robots" content="index,follow">
+    {{end}}
+    
+    <!-- RSS Feed Discovery -->
+    <link rel="alternate" type="application/rss+xml" title="{{.Site.Title}} - All Posts" href="{{.Site.BaseURL}}/feed.xml">
+    {{if eq .Content.Type "blog"}}
+    <link rel="alternate" type="application/rss+xml" title="{{.Site.Title}} - Blog Posts" href="{{.Site.BaseURL}}/blog/feed.xml">
+    {{end}}
+    
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="{{if eq .Content.Type "blog"}}article{{else}}website{{end}}">
+    <meta property="og:url" content="{{.Site.BaseURL}}{{if .Content.RoutePath}}{{.Content.RoutePath}}{{else}}/{{.Content.Slug}}{{end}}">
+    <meta property="og:title" content="{{.Content.Title}}">
+    <meta property="og:description" content="{{.Meta.Description}}">
+    <meta property="og:site_name" content="{{.Site.Title}}">
+    {{if .Content.FeaturedImage}}
+    <meta property="og:image" content="{{if .Content.FeaturedImage.Thumbnails.og}}{{.Content.FeaturedImage.Thumbnails.og}}{{else}}{{.Content.FeaturedImage.URL}}{{end}}">
+    <meta property="og:image:alt" content="{{if .Content.FeaturedImage.AltText}}{{.Content.FeaturedImage.AltText}}{{else}}{{.Content.Title}}{{end}}">
+    {{if .Content.FeaturedImage.Width}}<meta property="og:image:width" content="{{.Content.FeaturedImage.Width}}">{{end}}
+    {{if .Content.FeaturedImage.Height}}<meta property="og:image:height" content="{{.Content.FeaturedImage.Height}}">{{end}}
+    {{else}}
+    {{if .Site.DefaultOGImage}}
+    <!-- Site-wide default OG image -->
+    <meta property="og:image" content="{{if .Site.DefaultOGImage.Thumbnails.og}}{{.Site.DefaultOGImage.Thumbnails.og}}{{else}}{{.Site.DefaultOGImage.URL}}{{end}}">
+    <meta property="og:image:alt" content="{{if .Site.DefaultOGImage.AltText}}{{.Site.DefaultOGImage.AltText}}{{else}}{{.Site.Title}}{{end}}">
+    {{if .Site.DefaultOGImage.Width}}<meta property="og:image:width" content="{{.Site.DefaultOGImage.Width}}">{{end}}
+    {{if .Site.DefaultOGImage.Height}}<meta property="og:image:height" content="{{.Site.DefaultOGImage.Height}}">{{end}}
+    {{else}}
+    <!-- No default OG image set -->
+    <meta property="og:image:alt" content="{{.Site.Title}}">
+    {{end}}
+    {{end}}
+    {{if eq .Content.Type "blog"}}
+    <meta property="article:published_time" content="{{.Content.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">
+    <meta property="article:modified_time" content="{{.Content.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">
+    {{end}}
+    
+    <!-- Twitter -->
+    <meta name="twitter:card" content="{{if or .Content.FeaturedImage .Site.DefaultOGImage}}summary_large_image{{else}}summary{{end}}">
+    <meta name="twitter:url" content="{{.Site.BaseURL}}{{if .Content.RoutePath}}{{.Content.RoutePath}}{{else}}/{{.Content.Slug}}{{end}}">
+    <meta name="twitter:title" content="{{.Content.Title}}">
+    <meta name="twitter:description" content="{{.Meta.Description}}">
+    {{if .Content.FeaturedImage}}
+    <meta name="twitter:image" content="{{if .Content.FeaturedImage.Thumbnails.og}}{{.Content.FeaturedImage.Thumbnails.og}}{{else}}{{.Content.FeaturedImage.URL}}{{end}}">
+    <meta name="twitter:image:alt" content="{{if .Content.FeaturedImage.AltText}}{{.Content.FeaturedImage.AltText}}{{else}}{{.Content.Title}}{{end}}">
+    {{else if .Site.DefaultOGImage}}
+    <meta name="twitter:image" content="{{if .Site.DefaultOGImage.Thumbnails.og}}{{.Site.DefaultOGImage.Thumbnails.og}}{{else}}{{.Site.DefaultOGImage.URL}}{{end}}">
+    <meta name="twitter:image:alt" content="{{if .Site.DefaultOGImage.AltText}}{{.Site.DefaultOGImage.AltText}}{{else}}{{.Site.Title}}{{end}}">
+    {{end}}
+    
+    <!-- Tailwind CSS CDN for now -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- JSON-LD Structured Data -->
+    {{range .StructuredData}}
+    <script type="application/ld+json">
+    {{. | safeJS}}
+    </script>
+    {{end}}
+    
+    <!-- Custom styles -->
+    <style>
+        .prose {
+            max-width: none;
+        }
+        .prose h1 { @apply text-4xl font-bold mb-6 mt-8 text-gray-900; }
+        .prose h2 { @apply text-3xl font-semibold mb-4 mt-6 text-gray-800; }
+        .prose h3 { @apply text-2xl font-medium mb-3 mt-4 text-gray-700; }
+        .prose p { @apply mb-4 text-gray-600 leading-relaxed; }
+        .prose ul { @apply mb-4 pl-6 list-disc; }
+        .prose ol { @apply mb-4 pl-6 list-decimal; }
+        .prose li { @apply mb-2 text-gray-600; }
+        .prose blockquote { @apply border-l-4 border-blue-500 pl-4 italic text-gray-700 mb-4; }
+        .prose pre { @apply bg-gray-800 text-gray-100 p-4 rounded-lg overflow-x-auto mb-4; }
+        .prose code { @apply bg-gray-100 text-red-600 px-1 py-0.5 rounded text-sm; }
+        .prose pre code { @apply bg-transparent text-gray-100 px-0 py-0; }
+        .prose table { @apply w-full border-collapse mb-4; }
+        .prose th { @apply border border-gray-300 px-4 py-2 bg-gray-100 font-semibold; }
+        .prose td { @apply border border-gray-300 px-4 py-2; }
+        .prose a { @apply text-blue-600 hover:text-blue-800 underline; }
+        .prose hr { @apply border-gray-300 my-8; }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-900">
+    <!-- Navigation -->
+    <nav class="bg-white shadow-sm border-b">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <div class="flex items-center">
+                    <a href="/" class="text-xl font-bold text-gray-900">
+                        {{.Site.Title}}
+                    </a>
+                </div>
+                <div class="flex space-x-8">
+                    {{range .Navigation}}
+                        <a href="{{.URL}}" 
+                           class="{{if .IsActive}}text-gray-900 font-medium{{else}}text-gray-600 hover:text-gray-900{{end}}">
+                            {{.Title}}
+                        </a>
+                        {{if .Children}}
+                            <!-- Dropdown menu for children (can be enhanced with JavaScript) -->
+                            <div class="relative group">
+                                {{range .Children}}
+                                    <a href="{{.URL}}" 
+                                       class="{{if .IsActive}}text-gray-900 font-medium{{else}}text-gray-600 hover:text-gray-900{{end}} ml-4">
+                                        {{.Title}}
+                                    </a>
+                                {{end}}
+                            </div>
+                        {{end}}
+                    {{end}}
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main>
+        {{if .BlogPosts}}
+            {{template "blog-list-content" .}}
+        {{else if eq .Content.Type "blog"}}
+            {{template "blog-content" .}}
+        {{else}}
+            {{template "content" .}}
+        {{end}}
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t mt-16">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <div class="text-center text-gray-600">
+                <p>&copy; {{.Site.Title}} - Powered by Quyil CMS</p>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

@@ -1,0 +1,33 @@
+{{template "base.html" .}}
+
+{{define "content"}}
+<div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <article>
+        <!-- Page Header -->
+        <header class="text-center mb-12">
+            <h1 class="text-4xl font-bold text-gray-900 mb-4">{{.Content.Title}}</h1>
+            {{if not .Content.Published}}
+                <div class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-yellow-100 text-yellow-800 mb-4">
+                    Draft
+                </div>
+            {{end}}
+        </header>
+
+        <!-- Page Content -->
+        <div class="prose prose-lg max-w-none">
+            {{.Content.HTML | safeHTML}}
+        </div>
+
+        <!-- Page Meta -->
+        <div class="mt-12 pt-8 border-t border-gray-200">
+            <div class="text-sm text-gray-500 text-center">
+                {{if .Content.UpdatedAt.After .Content.CreatedAt}}
+                    Last updated {{.Content.UpdatedAt | formatDate}}
+                {{else}}
+                    Published {{.Content.CreatedAt | formatDate}}
+                {{end}}
+            </div>
+        </div>
+    </article>
+</div>
+{{end}}

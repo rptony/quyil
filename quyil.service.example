@@ -1,0 +1,42 @@
+[Unit]
+Description=Quyil CMS
+Documentation=https://github.com/rptony/quyil
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=quyil
+Group=quyil
+WorkingDirectory=/opt/quyil
+
+# Single binary location
+ExecStart=/opt/quyil/quyil
+
+# Environment variables for configuration
+Environment="QUYIL_ENV=production"
+Environment="DATABASE_URL=postgres://quyil:password@localhost:5432/quyil?sslmode=disable"
+Environment="SESSION_SECRET=your-32-byte-secret-here"
+Environment="SERVER_ADDRESS=:8080"
+Environment="TEMPLATE_DIR=/opt/quyil/templates"
+
+# For Let's Encrypt HTTPS (uncomment and configure)
+# Environment="TLS_ENABLED=true"
+# Environment="TLS_AUTO_CERT=true"
+# Environment="TLS_DOMAINS=example.com,www.example.com"
+# Environment="TLS_CACHE_DIR=/opt/quyil/certs"
+
+# Security settings
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/quyil/templates /var/log/quyil
+
+# Resource limits
+LimitNOFILE=65536
+RestartSec=5s
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

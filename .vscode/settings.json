@@ -1,0 +1,24 @@
+{
+    "go.lintTool": "golangci-lint",
+    "go.lintOnSave": "workspace",
+    "go.formatTool": "goimports",
+    "go.useLanguageServer": true,
+    "[go]": {
+        "editor.formatOnSave": true,
+        "editor.codeActionsOnSave": {
+            "source.organizeImports": "explicit"
+        }
+    },
+    "go.testOnSave": false,
+    "go.coverOnSave": false,
+    "go.testFlags": ["-v"],
+    "go.delveConfig": {
+        "dlvLoadConfig": {
+            "followPointers": true,
+            "maxVariableRecurse": 1,
+            "maxStringLen": 200,
+            "maxArrayValues": 64,
+            "maxStructFields": -1
+        }
+    }
+}

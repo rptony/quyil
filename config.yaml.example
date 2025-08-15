@@ -1,0 +1,47 @@
+environment: development
+
+site:
+  title: "My Website"
+  description: "Content management and publishing platform"
+
+server:
+  address: ":8080"
+  tls_address: ":443"    # HTTPS port for production
+  http_address: ":80"    # HTTP port for redirect in production
+  tls:
+    enabled: false
+    auto_cert: false     # Set to true for Let's Encrypt in production
+    cache_dir: "./certs" # Certificate cache directory
+    domains: []          # Add your domains here for Let's Encrypt
+    cert_file: ""        # For manual certificates
+    key_file: ""         # For manual certificates
+
+database:
+  host: localhost
+  port: 5432
+  user: quyil
+  password: changeme
+  database: quyil
+  ssl_mode: disable
+  max_open_conns: 25
+  max_idle_conns: 5
+
+auth:
+  session_secret: "change-this-to-a-random-string"
+  session_max_age: 86400  # 24 hours in seconds
+  api_token_ttl: 0        # Days until API tokens expire (0 = never)
+
+template_dir: "templates"
+media_dir: "media"
+static_dir: "static"
+
+mcp:
+  enabled: true
+  base_url: "http://localhost:8080"
+
+embedding:
+  enabled: false  # Set to true and add API key to enable
+  provider: "openai"
+  model: "text-embedding-3-small"
+  # api_key: "your-openai-api-key-here"  # Uncomment and add your key
+  batch_size: 10

@@ -1,0 +1,76 @@
+{{template "base.html" .}}
+
+{{define "blog-content"}}
+<div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+    <article>
+        <!-- Blog Header -->
+        <header class="mb-12">
+            <div class="text-center">
+                <h1 class="text-4xl font-bold text-gray-900 mb-4">{{.Content.Title}}</h1>
+                
+                <div class="flex items-center justify-center space-x-4 text-sm text-gray-500 mb-6">
+                    <div class="flex items-center">
+                        <svg class="w-4 h-4 mr-1" fill="currentColor" viewBox="0 0 20 20">
+                            <path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd"></path>
+                        </svg>
+                        <span>{{.Meta.Author}}</span>
+                    </div>
+                    <span class="text-gray-300">•</span>
+                    <time datetime="{{.Content.CreatedAt.Format "2006-01-02"}}">
+                        {{.Content.CreatedAt | formatDate}}
+                    </time>
+                    {{if not .Content.Published}}
+                        <span class="text-gray-300">•</span>
+                        <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">
+                            Draft
+                        </span>
+                    {{end}}
+                </div>
+            </div>
+            
+            <!-- TESTING: This should always appear -->
+            <div style="background: red; color: white; padding: 10px;">
+                Template test: .Content.Title = {{.Content.Title}}
+            </div>
+            
+            <!-- Featured Image Debug: FeaturedImage exists = {{if .Content.FeaturedImage}}true{{else}}false{{end}} -->
+            {{if .Content.FeaturedImage}}
+                <!-- Featured Image Found, URL = {{.Content.FeaturedImage.URL}} -->
+                <div class="mt-8 mb-8">
+                    <img src="{{.Content.FeaturedImage.URL}}" 
+                         alt="{{if .Content.FeaturedImage.AltText}}{{.Content.FeaturedImage.AltText}}{{else}}{{.Content.Title}}{{end}}"
+                         class="w-full h-auto rounded-lg shadow-lg">
+                    {{if .Content.FeaturedImage.Caption}}
+                        <p class="text-center text-sm text-gray-600 mt-2">{{.Content.FeaturedImage.Caption}}</p>
+                    {{end}}
+                </div>
+            {{else}}
+                <!-- No Featured Image -->
+            {{end}}
+        </header>
+
+        <!-- Blog Content -->
+        <div class="prose prose-lg max-w-none">
+            {{.Content.HTML | safeHTML}}
+        </div>
+
+        <!-- Blog Footer -->
+        <footer class="mt-12 pt-8 border-t border-gray-200">
+            <div class="flex items-center justify-between">
+                <div class="text-sm text-gray-500">
+                    {{if .Content.UpdatedAt.After .Content.CreatedAt}}
+                        Last updated {{.Content.UpdatedAt | formatDateTime}}
+                    {{else}}
+                        Published {{.Content.CreatedAt | formatDateTime}}
+                    {{end}}
+                </div>
+                
+                <!-- Share buttons could go here -->
+                <div class="flex space-x-2">
+                    <a href="/" class="text-blue-600 hover:text-blue-800 text-sm">← Back to Blog</a>
+                </div>
+            </div>
+        </footer>
+    </article>
+</div>
+{{end}}

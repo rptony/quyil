@@ -1,0 +1,52 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug Quyil",
+            "type": "go",
+            "request": "launch",
+            "mode": "auto",
+            "program": "${workspaceFolder}/main.go",
+            "env": {
+                "CGO_ENABLED": "1"
+            },
+            "args": []
+        },
+        {
+            "name": "Debug with Migrations",
+            "type": "go",
+            "request": "launch",
+            "mode": "auto",
+            "program": "${workspaceFolder}/main.go",
+            "env": {
+                "CGO_ENABLED": "1"
+            },
+            "args": ["--migrate"]
+        },
+        {
+            "name": "Debug with Custom Config",
+            "type": "go",
+            "request": "launch",
+            "mode": "auto",
+            "program": "${workspaceFolder}/main.go",
+            "env": {
+                "CGO_ENABLED": "1"
+            },
+            "args": ["--config", "custom-config.yaml"]
+        },
+        {
+            "name": "Debug Production Mode",
+            "type": "go",
+            "request": "launch",
+            "mode": "auto",
+            "program": "${workspaceFolder}/main.go",
+            "env": {
+                "CGO_ENABLED": "1",
+                "QUYIL_ENV": "production",
+                "DATABASE_URL": "postgres://quyil:password@localhost:5432/quyil",
+                "SESSION_SECRET": "debug-secret-32-bytes-long-here!"
+            },
+            "args": []
+        }
+    ]
+}
