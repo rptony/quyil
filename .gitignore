@@ -1,0 +1,53 @@
+# Binaries
+quyil
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool
+*.out
+
+# Go vendor directory
+vendor/
+
+# IDE
+.idea/
+.vscode/*
+!.vscode/launch.json
+!.vscode/settings.json
+*.swp
+*.swo
+*~
+
+# Environment files
+.env
+.env.local
+config.yaml
+claude.md
+CLAUDE.md
+CLAUDE.local.md
+
+# Build directories
+dist/
+build/
+
+# TLS certificates
+certs/
+*.pem
+*.crt
+*.key
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Database
+*.db
+*.sqlite
