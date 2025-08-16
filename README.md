@@ -28,10 +28,10 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/github/last-commit/rptony/quyil?style=flat-square" alt="Last Commit">
-  <img src="https://img.shields.io/github/commit-activity/m/rptony/quyil?style=flat-square" alt="Commit Activity">
-  <img src="https://img.shields.io/github/code-size/rptony/quyil?style=flat-square" alt="Code Size">
-  <img src="https://img.shields.io/github/stars/rptony/quyil?style=flat-square" alt="Stars">
+  <img src="https://img.shields.io/badge/status-active-brightgreen?style=flat-square" alt="Status">
+  <img src="https://img.shields.io/badge/version-v0.1.0-blue?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/github/languages/top/rptony/quyil?style=flat-square" alt="Language">
+  <img src="https://img.shields.io/github/license/rptony/quyil?style=flat-square" alt="License">
 </p>
 
 </div>
