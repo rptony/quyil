@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rptony/quyil/internal/content"
+	"github.com/rptony/quyil/internal/database"
 	"github.com/rptony/quyil/internal/settings"
 )
 
@@ -17,14 +18,27 @@ type Service struct {
 	db       *sql.DB
 	baseURL  string
 	settings *settings.Service
+	queries  *database.FeedQueries
 }
 
-func NewService(db *sql.DB, baseURL string, settings *settings.Service) *Service {
+func NewService(db *sql.DB, baseURL string, settings *settings.Service) (*Service, error) {
+	// Load and prepare queries
+	q, err := database.NewQueries()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load queries: %w", err)
+	}
+	
+	queries, err := q.GetFeedQueries(db)
+	if err != nil {
+		return nil, fmt.Errorf("failed to prepare feed queries: %w", err)
+	}
+
 	return &Service{
 		db:       db,
 		baseURL:  baseURL,
 		settings: settings,
-	}
+		queries:  queries,
+	}, nil
 }
 
 // RSS represents the RSS feed structure
@@ -88,18 +102,8 @@ func (s *Service) GenerateMainFeed(siteTitle, siteDescription string) (*RSS, err
 		fmt.Sscanf(excerptLengthStr, "%d", &excerptLength)
 	}
 
-	// Query all published, non-syndicated content
-	query := `
-		SELECT c.id, c.title, c.slug, c.markdown, c.html, c.type, c.route_path, 
-		       c.created_at, c.featured_image_id,
-		       u.name as author_name, u.email as author_email
-		FROM content c
-		LEFT JOIN users u ON c.author_id = u.id
-		WHERE c.published = true AND c.is_syndicated = false
-		ORDER BY c.created_at DESC
-		LIMIT 50` // Limit to 50 most recent items
-
-	rows, err := s.db.Query(query)
+	// Query all published, non-syndicated content using prepared statement
+	rows, err := s.queries.GetRecentPosts.Query(50) // Limit to 50 most recent items
 	if err != nil {
 		return nil, fmt.Errorf("failed to query content: %w", err)
 	}
@@ -202,18 +206,8 @@ func (s *Service) GenerateBlogFeed(siteTitle, siteDescription string) (*RSS, err
 		fmt.Sscanf(excerptLengthStr, "%d", &excerptLength)
 	}
 
-	// Query blog posts only
-	query := `
-		SELECT c.id, c.title, c.slug, c.markdown, c.html, c.route_path, 
-		       c.created_at, c.featured_image_id,
-		       u.name as author_name, u.email as author_email
-		FROM content c
-		LEFT JOIN users u ON c.author_id = u.id
-		WHERE c.published = true AND c.type = 'blog' AND c.is_syndicated = false
-		ORDER BY c.created_at DESC
-		LIMIT 50`
-
-	rows, err := s.db.Query(query)
+	// Query blog posts only using prepared statement
+	rows, err := s.queries.GetBlogPosts.Query(50)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query blog content: %w", err)
 	}
@@ -315,20 +309,8 @@ func (s *Service) GenerateCategoryFeed(categorySlug, categoryName, siteTitle str
 		fmt.Sscanf(excerptLengthStr, "%d", &excerptLength)
 	}
 
-	// Query content in this category
-	query := `
-		SELECT c.id, c.title, c.slug, c.markdown, c.html, c.type, c.route_path, 
-		       c.created_at, c.featured_image_id,
-		       u.name as author_name, u.email as author_email
-		FROM content c
-		LEFT JOIN users u ON c.author_id = u.id
-		JOIN content_categories cc ON c.id = cc.content_id
-		JOIN categories cat ON cc.category_id = cat.id
-		WHERE c.published = true AND c.is_syndicated = false AND cat.slug = $1
-		ORDER BY c.created_at DESC
-		LIMIT 50`
-
-	rows, err := s.db.Query(query, categorySlug)
+	// Query content in this category using prepared statement
+	rows, err := s.queries.GetCategoryPosts.Query(categorySlug, 50)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query category content: %w", err)
 	}
@@ -464,14 +446,7 @@ func (s *Service) createExcerpt(markdown string, maxLength int) string {
 
 // Get categories for a content item
 func (s *Service) getContentCategories(contentID string) ([]string, error) {
-	query := `
-		SELECT c.name 
-		FROM categories c
-		JOIN content_categories cc ON c.id = cc.category_id
-		WHERE cc.content_id = $1
-		ORDER BY c.name`
-
-	rows, err := s.db.Query(query, contentID)
+	rows, err := s.queries.GetContentCategories.Query(contentID)
 	if err != nil {
 		return nil, err
 	}
@@ -490,15 +465,10 @@ func (s *Service) getContentCategories(contentID string) ([]string, error) {
 
 // Get image enclosure data for featured images
 func (s *Service) getImageEnclosure(mediaID string) (*Enclosure, error) {
-	query := `
-		SELECT url, mime_type, file_size
-		FROM media_files
-		WHERE id = $1`
-
 	var url, mimeType string
 	var fileSize int64
 
-	err := s.db.QueryRow(query, mediaID).Scan(&url, &mimeType, &fileSize)
+	err := s.queries.GetImageEnclosure.QueryRow(mediaID).Scan(&url, &mimeType, &fileSize)
 	if err != nil {
 		return nil, err
 	}

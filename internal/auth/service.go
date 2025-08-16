@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rptony/quyil/internal/config"
+	"github.com/rptony/quyil/internal/database"
 )
 
 // User represents a user in the system
@@ -29,15 +30,35 @@ type User struct {
 }
 
 type Service struct {
-	db     *sql.DB
-	config config.AuthConfig
+	db           *sql.DB
+	config       config.AuthConfig
+	authQueries  *database.AuthQueries
+	tokenQueries *database.TokenQueries
 }
 
-func NewService(db *sql.DB, cfg config.AuthConfig) *Service {
-	return &Service{
-		db:     db,
-		config: cfg,
+func NewService(db *sql.DB, cfg config.AuthConfig) (*Service, error) {
+	// Load and prepare queries
+	q, err := database.NewQueries()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load queries: %w", err)
 	}
+	
+	authQueries, err := q.GetAuthQueries(db)
+	if err != nil {
+		return nil, fmt.Errorf("failed to prepare auth queries: %w", err)
+	}
+	
+	tokenQueries, err := q.GetTokenQueries(db)
+	if err != nil {
+		return nil, fmt.Errorf("failed to prepare token queries: %w", err)
+	}
+
+	return &Service{
+		db:           db,
+		config:       cfg,
+		authQueries:  authQueries,
+		tokenQueries: tokenQueries,
+	}, nil
 }
 
 func (s *Service) RequireAuth(next http.HandlerFunc) http.HandlerFunc {
@@ -49,15 +70,8 @@ func (s *Service) RequireAuth(next http.HandlerFunc) http.HandlerFunc {
 
 // GetUserByID retrieves a user by ID
 func (s *Service) GetUserByID(userID string) (*User, error) {
-	query := `
-		SELECT id, email, role, first_name, last_name, display_name, bio, 
-		       website_url, avatar_url, twitter_username, linkedin_url, 
-		       github_username, created_at, updated_at
-		FROM users 
-		WHERE id = $1`
-	
 	user := &User{}
-	err := s.db.QueryRow(query, userID).Scan(
+	err := s.authQueries.GetUserByID.QueryRow(userID).Scan(
 		&user.ID, &user.Email, &user.Role, &user.FirstName, &user.LastName,
 		&user.DisplayName, &user.Bio, &user.WebsiteURL, &user.AvatarURL,
 		&user.TwitterUsername, &user.LinkedinURL, &user.GithubUsername,
@@ -209,15 +223,8 @@ func (s *Service) UpdateProfile(userID string, updates map[string]interface{}) e
 
 // GetUserByEmail retrieves a user by email address
 func (s *Service) GetUserByEmail(email string) (*User, error) {
-	query := `
-		SELECT id, email, role, first_name, last_name, display_name, bio, 
-		       website_url, avatar_url, twitter_username, linkedin_url, 
-		       github_username, created_at, updated_at
-		FROM users 
-		WHERE email = $1`
-	
 	user := &User{}
-	err := s.db.QueryRow(query, email).Scan(
+	err := s.authQueries.GetUserByEmail.QueryRow(email).Scan(
 		&user.ID, &user.Email, &user.Role, &user.FirstName, &user.LastName,
 		&user.DisplayName, &user.Bio, &user.WebsiteURL, &user.AvatarURL,
 		&user.TwitterUsername, &user.LinkedinURL, &user.GithubUsername,
@@ -236,24 +243,15 @@ func (s *Service) GetUserByEmail(email string) (*User, error) {
 
 // ListUsers lists users with optional filtering and pagination
 func (s *Service) ListUsers(limit, offset int) ([]*User, int, error) {
-	// Get total count
+	// Get total count using prepared statement
 	var total int
-	countQuery := `SELECT COUNT(*) FROM users`
-	err := s.db.QueryRow(countQuery).Scan(&total)
+	err := s.authQueries.CountUsers.QueryRow().Scan(&total)
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to get user count: %w", err)
 	}
 
-	// Get users with pagination
-	query := `
-		SELECT id, email, role, first_name, last_name, display_name, bio, 
-		       website_url, avatar_url, twitter_username, linkedin_url, 
-		       github_username, created_at, updated_at
-		FROM users 
-		ORDER BY created_at DESC
-		LIMIT $1 OFFSET $2`
-	
-	rows, err := s.db.Query(query, limit, offset)
+	// Get users with pagination using prepared statement
+	rows, err := s.authQueries.ListUsers.Query(limit, offset)
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to list users: %w", err)
 	}
@@ -279,8 +277,7 @@ func (s *Service) ListUsers(limit, offset int) ([]*User, int, error) {
 
 // UpdateUserRole updates a user's role
 func (s *Service) UpdateUserRole(userID, role string) error {
-	query := `UPDATE users SET role = $1, updated_at = $2 WHERE id = $3`
-	_, err := s.db.Exec(query, role, time.Now(), userID)
+	_, err := s.authQueries.UpdateUserRole.Exec(userID, role)
 	if err != nil {
 		return fmt.Errorf("failed to update user role: %w", err)
 	}

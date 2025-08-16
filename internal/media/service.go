@@ -17,6 +17,7 @@ import (
 	"time"
 	
 	"github.com/nfnt/resize"
+	"github.com/rptony/quyil/internal/database"
 	_ "golang.org/x/image/webp" // Register WebP decoder
 )
 
@@ -55,6 +56,7 @@ type Service struct {
 	mediaDir string
 	baseURL  string
 	db       *sql.DB
+	queries  *database.MediaQueries
 }
 
 type UploadOptions struct {
@@ -64,12 +66,24 @@ type UploadOptions struct {
 	MaxFileSize        int64
 }
 
-func NewService(mediaDir, baseURL string, db *sql.DB) *Service {
+func NewService(mediaDir, baseURL string, db *sql.DB) (*Service, error) {
+	// Load and prepare queries
+	q, err := database.NewQueries()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load queries: %w", err)
+	}
+	
+	queries, err := q.GetMediaQueries(db)
+	if err != nil {
+		return nil, fmt.Errorf("failed to prepare media queries: %w", err)
+	}
+
 	return &Service{
 		mediaDir: mediaDir,
 		baseURL:  baseURL,
 		db:       db,
-	}
+		queries:  queries,
+	}, nil
 }
 
 // UploadMedia handles file uploads with processing
@@ -262,12 +276,6 @@ func (s *Service) GetMediaByID(id string) (*MediaFile, error) {
 		return nil, fmt.Errorf("database connection not available")
 	}
 
-	query := `
-		SELECT id, original_name, file_name, file_path, url, media_type, mime_type, 
-		       file_size, width, height, alt_text, caption, uploaded_by, created_at, updated_at
-		FROM media_files 
-		WHERE id = $1`
-
 	mediaFile := &MediaFile{
 		Thumbnails: make(map[string]string),
 		Metadata:   make(map[string]any),
@@ -276,7 +284,7 @@ func (s *Service) GetMediaByID(id string) (*MediaFile, error) {
 	var width, height sql.NullInt32
 	var altText, caption sql.NullString
 
-	err := s.db.QueryRow(query, id).Scan(
+	err := s.queries.GetByID.QueryRow(id).Scan(
 		&mediaFile.ID,
 		&mediaFile.OriginalName,
 		&mediaFile.FileName,
@@ -452,11 +460,6 @@ func sanitizeFilename(input string) string {
 
 // saveMediaToDatabase saves media file metadata to the database
 func (s *Service) saveMediaToDatabase(mediaFile *MediaFile) error {
-	query := `
-		INSERT INTO media_files (id, original_name, file_name, file_path, url, media_type, 
-		                         mime_type, file_size, width, height, alt_text, caption, uploaded_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`
-
 	var width, height *int
 	if mediaFile.Width != nil {
 		width = mediaFile.Width
@@ -465,7 +468,7 @@ func (s *Service) saveMediaToDatabase(mediaFile *MediaFile) error {
 		height = mediaFile.Height
 	}
 
-	_, err := s.db.Exec(query,
+	_, err := s.queries.SaveToDatabase.Exec(
 		mediaFile.ID,
 		mediaFile.OriginalName,
 		mediaFile.FileName,
@@ -509,12 +512,7 @@ func (s *Service) saveMediaToDatabase(mediaFile *MediaFile) error {
 
 // loadThumbnails loads thumbnail URLs for a media file
 func (s *Service) loadThumbnails(mediaFile *MediaFile) error {
-	query := `
-		SELECT size_name, url, width, height
-		FROM media_thumbnails 
-		WHERE media_file_id = $1`
-
-	rows, err := s.db.Query(query, mediaFile.ID)
+	rows, err := s.queries.LoadThumbnails.Query(mediaFile.ID)
 	if err != nil {
 		return fmt.Errorf("failed to query thumbnails: %w", err)
 	}
@@ -535,14 +533,6 @@ func (s *Service) loadThumbnails(mediaFile *MediaFile) error {
 
 // saveThumbnail saves a thumbnail record to the database
 func (s *Service) saveThumbnail(mediaFileID, sizeName, url string) error {
-	// For now, we'll just store placeholder thumbnail URLs
-	// In a real implementation, this would include actual width/height
-	query := `
-		INSERT INTO media_thumbnails (media_file_id, size_name, file_path, url, width, height)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (media_file_id, size_name) 
-		DO UPDATE SET url = EXCLUDED.url, file_path = EXCLUDED.file_path`
-
 	// Extract file path from URL (remove base URL)
 	filePath := strings.TrimPrefix(url, s.baseURL+"/media/")
 	
@@ -556,19 +546,13 @@ func (s *Service) saveThumbnail(mediaFileID, sizeName, url string) error {
 		width, height = 1200, 630
 	}
 
-	_, err := s.db.Exec(query, mediaFileID, sizeName, filePath, url, width, height)
+	_, err := s.queries.SaveThumbnail.Exec(mediaFileID, sizeName, filePath, url, width, height)
 	return err
 }
 
 // saveThumbnailWithDimensions saves a thumbnail record with actual dimensions
 func (s *Service) saveThumbnailWithDimensions(mediaFileID, sizeName, filePath, url string, width, height int) error {
-	query := `
-		INSERT INTO media_thumbnails (media_file_id, size_name, file_path, url, width, height)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (media_file_id, size_name) 
-		DO UPDATE SET url = EXCLUDED.url, file_path = EXCLUDED.file_path, width = EXCLUDED.width, height = EXCLUDED.height`
-
-	_, err := s.db.Exec(query, mediaFileID, sizeName, filePath, url, width, height)
+	_, err := s.queries.SaveThumbnail.Exec(mediaFileID, sizeName, filePath, url, width, height)
 	return err
 }
 
@@ -611,12 +595,7 @@ func (s *Service) UpdateMediaInDatabase(mediaFile *MediaFile) error {
 		return fmt.Errorf("database connection not available")
 	}
 
-	query := `
-		UPDATE media_files 
-		SET file_name = $2, file_path = $3, url = $4, alt_text = $5, caption = $6, updated_at = CURRENT_TIMESTAMP
-		WHERE id = $1`
-
-	_, err := s.db.Exec(query,
+	_, err := s.queries.Update.Exec(
 		mediaFile.ID,
 		mediaFile.FileName,
 		mediaFile.FilePath,

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rptony/quyil/internal/database"
 	"github.com/rptony/quyil/internal/embedding"
 	"github.com/rptony/quyil/internal/markdown"
 )
@@ -169,17 +170,44 @@ type SearchResult struct {
 }
 
 type Service struct {
-	db        *sql.DB
-	markdown  *markdown.Service
-	embedding *embedding.Service
+	db              *sql.DB
+	markdown        *markdown.Service
+	embedding       *embedding.Service
+	contentQueries  *database.ContentQueries
+	categoryQueries *database.CategoryQueries
+	tagQueries      *database.TagQueries
 }
 
-func NewService(db *sql.DB, embeddingService *embedding.Service) *Service {
-	return &Service{
-		db:        db,
-		markdown:  markdown.NewService(),
-		embedding: embeddingService,
+func NewService(db *sql.DB, embeddingService *embedding.Service) (*Service, error) {
+	// Load and prepare queries
+	q, err := database.NewQueries()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load queries: %w", err)
 	}
+	
+	contentQueries, err := q.GetContentQueries(db)
+	if err != nil {
+		return nil, fmt.Errorf("failed to prepare content queries: %w", err)
+	}
+	
+	categoryQueries, err := q.GetCategoryQueries(db)
+	if err != nil {
+		return nil, fmt.Errorf("failed to prepare category queries: %w", err)
+	}
+	
+	tagQueries, err := q.GetTagQueries(db)
+	if err != nil {
+		return nil, fmt.Errorf("failed to prepare tag queries: %w", err)
+	}
+
+	return &Service{
+		db:              db,
+		markdown:        markdown.NewService(),
+		embedding:       embeddingService,
+		contentQueries:  contentQueries,
+		categoryQueries: categoryQueries,
+		tagQueries:      tagQueries,
+	}, nil
 }
 
 // generateSlug creates a URL-friendly slug from a title
@@ -206,7 +234,7 @@ func (s *Service) generateSlug(title string) string {
 
 // clearExistingHomepage removes homepage flag from existing content
 func (s *Service) clearExistingHomepage() error {
-	_, err := s.db.Exec("UPDATE content SET is_homepage = false WHERE is_homepage = true")
+	_, err := s.contentQueries.ClearHomepage.Exec()
 	return err
 }
 
@@ -217,18 +245,14 @@ func (s *Service) ensureUniqueSlug(slug string, excludeID string) (string, error
 	
 	for {
 		var exists bool
-		var query string
-		var args []interface{}
+		var err error
 		
 		if excludeID != "" {
-			query = "SELECT EXISTS(SELECT 1 FROM content WHERE slug = $1 AND id != $2)"
-			args = []interface{}{slug, excludeID}
+			err = s.contentQueries.CheckSlugExists.QueryRow(slug, excludeID).Scan(&exists)
 		} else {
-			query = "SELECT EXISTS(SELECT 1 FROM content WHERE slug = $1)"
-			args = []interface{}{slug}
+			err = s.contentQueries.CheckSlugExists.QueryRow(slug, "").Scan(&exists)
 		}
 		
-		err := s.db.QueryRow(query, args...).Scan(&exists)
 		if err != nil {
 			return "", fmt.Errorf("failed to check slug uniqueness: %w", err)
 		}
@@ -244,7 +268,7 @@ func (s *Service) ensureUniqueSlug(slug string, excludeID string) (string, error
 
 // ReprocessAllHTML re-generates HTML for all content from their markdown
 func (s *Service) ReprocessAllHTML() (int, error) {
-	rows, err := s.db.Query("SELECT id, markdown FROM content")
+	rows, err := s.contentQueries.ReprocessGetAll.Query()
 	if err != nil {
 		return 0, fmt.Errorf("failed to query content: %w", err)
 	}
@@ -260,8 +284,8 @@ func (s *Service) ReprocessAllHTML() (int, error) {
 		// Convert markdown to HTML
 		html, _ := s.markdown.ToHTML(markdown)
 
-		// Update the content
-		_, err := s.db.Exec("UPDATE content SET html = $1, updated_at = NOW() WHERE id = $2", html, id)
+		// Update the content using prepared statement
+		_, err := s.contentQueries.ReprocessUpdateHTML.Exec(html, id)
 		if err != nil {
 			return processed, fmt.Errorf("failed to update content %s: %w", id, err)
 		}

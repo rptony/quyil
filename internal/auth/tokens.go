@@ -42,12 +42,6 @@ func (s *Service) GenerateAPIToken(userID, name string) (string, *APIToken, erro
 		expiresAt = &expires
 	}
 
-	// Insert into database
-	query := `
-		INSERT INTO api_tokens (user_id, name, token_hash, expires_at)
-		VALUES ($1, $2, $3, $4)
-		RETURNING id, created_at`
-
 	token := &APIToken{
 		UserID:    userID,
 		Name:      name,
@@ -55,7 +49,8 @@ func (s *Service) GenerateAPIToken(userID, name string) (string, *APIToken, erro
 		ExpiresAt: expiresAt,
 	}
 
-	err := s.db.QueryRow(query, userID, name, tokenHash, expiresAt).Scan(&token.ID, &token.CreatedAt)
+	// Insert into database using prepared statement
+	err := s.tokenQueries.Create.QueryRow(userID, name, tokenHash, expiresAt).Scan(&token.ID, &token.CreatedAt)
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to create API token: %w", err)
 	}
@@ -69,19 +64,12 @@ func (s *Service) ValidateAPIToken(tokenString string) (string, error) {
 	hash := sha256.Sum256([]byte(tokenString))
 	tokenHash := hex.EncodeToString(hash[:])
 
-	// Look up token in database
-	query := `
-		SELECT t.user_id, t.expires_at, u.role
-		FROM api_tokens t
-		JOIN users u ON t.user_id = u.id
-		WHERE t.token_hash = $1
-		AND (t.expires_at IS NULL OR t.expires_at > NOW())`
-
 	var userID string
 	var expiresAt *time.Time
 	var role string
 
-	err := s.db.QueryRow(query, tokenHash).Scan(&userID, &expiresAt, &role)
+	// Look up token in database using prepared statement
+	err := s.tokenQueries.GetByHash.QueryRow(tokenHash).Scan(&userID, &expiresAt, &role)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return "", fmt.Errorf("invalid token")
@@ -97,13 +85,7 @@ func (s *Service) ValidateAPIToken(tokenString string) (string, error) {
 
 // ListAPITokens returns all tokens for a user (without token values)
 func (s *Service) ListAPITokens(userID string) ([]*APIToken, error) {
-	query := `
-		SELECT id, user_id, name, last_used_at, expires_at, created_at
-		FROM api_tokens
-		WHERE user_id = $1
-		ORDER BY created_at DESC`
-
-	rows, err := s.db.Query(query, userID)
+	rows, err := s.tokenQueries.ListByUser.Query(userID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list API tokens: %w", err)
 	}
@@ -124,8 +106,7 @@ func (s *Service) ListAPITokens(userID string) ([]*APIToken, error) {
 
 // RevokeAPIToken deletes a token
 func (s *Service) RevokeAPIToken(userID, tokenID string) error {
-	query := `DELETE FROM api_tokens WHERE id = $1 AND user_id = $2`
-	result, err := s.db.Exec(query, tokenID, userID)
+	result, err := s.tokenQueries.Revoke.Exec(tokenID, userID)
 	if err != nil {
 		return fmt.Errorf("failed to revoke API token: %w", err)
 	}
@@ -145,8 +126,7 @@ func (s *Service) RevokeAPIToken(userID, tokenID string) error {
 // GetUserIDByEmail finds a user ID by email address
 func (s *Service) GetUserIDByEmail(email string) (string, error) {
 	var userID string
-	query := `SELECT id FROM users WHERE email = $1`
-	err := s.db.QueryRow(query, email).Scan(&userID)
+	err := s.authQueries.GetUserIDByEmail.QueryRow(email).Scan(&userID)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return "", fmt.Errorf("user not found: %s", email)
@@ -158,8 +138,7 @@ func (s *Service) GetUserIDByEmail(email string) (string, error) {
 
 // RevokeAPITokenByID deletes a token by ID (admin function)
 func (s *Service) RevokeAPITokenByID(tokenID string) error {
-	query := `DELETE FROM api_tokens WHERE id = $1`
-	result, err := s.db.Exec(query, tokenID)
+	result, err := s.tokenQueries.RevokeByID.Exec(tokenID)
 	if err != nil {
 		return fmt.Errorf("failed to revoke API token: %w", err)
 	}
@@ -178,10 +157,9 @@ func (s *Service) RevokeAPITokenByID(tokenID string) error {
 
 // CreateUser creates a new user with hashed password
 func (s *Service) CreateUser(email, password, role string) (string, error) {
-	// Check if user already exists
+	// Check if user already exists using prepared statement
 	var existingID string
-	checkQuery := `SELECT id FROM users WHERE email = $1`
-	err := s.db.QueryRow(checkQuery, email).Scan(&existingID)
+	err := s.authQueries.CheckUserExists.QueryRow(email).Scan(&existingID)
 	if err == nil {
 		return "", fmt.Errorf("user with email %s already exists", email)
 	}
@@ -195,14 +173,9 @@ func (s *Service) CreateUser(email, password, role string) (string, error) {
 		return "", fmt.Errorf("failed to hash password: %w", err)
 	}
 
-	// Insert user
-	query := `
-		INSERT INTO users (email, password_hash, role) 
-		VALUES ($1, $2, $3) 
-		RETURNING id`
-
+	// Insert user using prepared statement
 	var userID string
-	err = s.db.QueryRow(query, email, string(hashedPassword), role).Scan(&userID)
+	err = s.authQueries.CreateUser.QueryRow(email, string(hashedPassword), role).Scan(&userID)
 	if err != nil {
 		return "", fmt.Errorf("failed to create user: %w", err)
 	}
@@ -212,8 +185,7 @@ func (s *Service) CreateUser(email, password, role string) (string, error) {
 
 // updateTokenLastUsed updates the last_used_at timestamp (async)
 func (s *Service) updateTokenLastUsed(tokenHash string) {
-	query := `UPDATE api_tokens SET last_used_at = NOW() WHERE token_hash = $1`
-	_, err := s.db.Exec(query, tokenHash)
+	_, err := s.tokenQueries.UpdateLastUsed.Exec(tokenHash)
 	if err != nil {
 		// Log error but don't fail the request
 		fmt.Printf("Failed to update token last used: %v\n", err)

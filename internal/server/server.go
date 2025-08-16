@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"database/sql"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
@@ -43,7 +44,7 @@ type Server struct {
 	tlsServer  *http.Server
 }
 
-func New(cfg *config.Config, db *sql.DB) *Server {
+func New(cfg *config.Config, db *sql.DB) (*Server, error) {
 	// Validate directory paths for security (allow absolute paths for template dir since it can be user-specified)
 	if err := validateTemplateDirectoryPath(cfg.TemplateDir); err != nil {
 		log.Fatalf("Invalid template directory path: %v", err)
@@ -139,7 +140,10 @@ func New(cfg *config.Config, db *sql.DB) *Server {
 		}
 	}
 	
-	embeddingService := embedding.NewService(db, cfg.Embedding)
+	embeddingService, err := embedding.NewService(db, cfg.Embedding)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create embedding service: %w", err)
+	}
 
 	// Initialize template service with site data from config
 	siteTitle := cfg.Site.Title
@@ -152,10 +156,22 @@ func New(cfg *config.Config, db *sql.DB) *Server {
 	}
 
 	// Initialize content and media services first
-	contentService := content.NewService(db, embeddingService)
-	mediaService := media.NewService(cfg.MediaDir, cfg.MCP.BaseURL, db)
-	sitemapService := sitemap.NewService(db, cfg.MCP.BaseURL)
-	feedService := feed.NewService(db, cfg.MCP.BaseURL, settingsService)
+	contentService, err := content.NewService(db, embeddingService)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create content service: %w", err)
+	}
+	mediaService, err := media.NewService(cfg.MediaDir, cfg.MCP.BaseURL, db)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create media service: %w", err)
+	}
+	sitemapService, err := sitemap.NewService(db, cfg.MCP.BaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create sitemap service: %w", err)
+	}
+	feedService, err := feed.NewService(db, cfg.MCP.BaseURL, settingsService)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create feed service: %w", err)
+	}
 	schemaService := schema.NewService(cfg.MCP.BaseURL)
 
 	// Load default OG image from settings
@@ -209,15 +225,24 @@ func New(cfg *config.Config, db *sql.DB) *Server {
 	if templateService != nil {
 		templateService.SetContentService(contentService)
 		templateService.SetSchemaService(schemaService)
-		templateService.SetAuthService(auth.NewService(db, cfg.Auth))
+		authForTemplate, err := auth.NewService(db, cfg.Auth)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create auth service for template: %w", err)
+		}
+		templateService.SetAuthService(authForTemplate)
 		templateService.SetSettingsService(settingsService)
+	}
+
+	authService, err := auth.NewService(db, cfg.Auth)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create auth service: %w", err)
 	}
 
 	s := &Server{
 		config:   cfg,
 		db:       db,
 		router:   mux.NewRouter(),
-		auth:     auth.NewService(db, cfg.Auth),
+		auth:     authService,
 		content:  contentService,
 		template: templateService,
 		media:    mediaService,
@@ -228,11 +253,11 @@ func New(cfg *config.Config, db *sql.DB) *Server {
 		mcp: mcp.NewService(cfg, config.SiteConfig{
 			Title:       siteTitle,
 			Description: siteDescription,
-		}, templateService, contentService, mediaService, auth.NewService(db, cfg.Auth), settingsService),
+		}, templateService, contentService, mediaService, authService, settingsService),
 	}
 
 	s.setupRoutes()
-	return s
+	return s, nil
 }
 
 // staticFileHandler creates a custom handler that serves static files from the active template directory

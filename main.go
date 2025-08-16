@@ -77,7 +77,10 @@ func main() {
 	}
 
 	// Handle user and token management commands
-	authService := auth.NewService(db, cfg.Auth)
+	authService, err := auth.NewService(db, cfg.Auth)
+	if err != nil {
+		log.Fatalf("Failed to create auth service: %v", err)
+	}
 	settingsService := settings.NewService(db)
 
 	if *setTemplate != "" {
@@ -111,19 +114,31 @@ func main() {
 	}
 
 	if *reprocessHTML {
-		embeddingService := embedding.NewService(db, cfg.Embedding)
-		contentService := content.NewService(db, embeddingService)
+		embeddingService, err := embedding.NewService(db, cfg.Embedding)
+		if err != nil {
+			log.Fatalf("Failed to create embedding service: %v", err)
+		}
+		contentService, err := content.NewService(db, embeddingService)
+		if err != nil {
+			log.Fatalf("Failed to create content service: %v", err)
+		}
 		handleReprocessHTML(contentService)
 		os.Exit(0)
 	}
 
 	if *regenerateEmbeds {
-		embeddingService := embedding.NewService(db, cfg.Embedding)
+		embeddingService, err := embedding.NewService(db, cfg.Embedding)
+		if err != nil {
+			log.Fatalf("Failed to create embedding service: %v", err)
+		}
 		handleRegenerateEmbeddings(embeddingService)
 		os.Exit(0)
 	}
 
-	srv := server.New(cfg, db)
+	srv, err := server.New(cfg, db)
+	if err != nil {
+		log.Fatalf("Failed to create server: %v", err)
+	}
 
 	// Set up signal handling for graceful shutdown
 	sigChan := make(chan os.Signal, 1)

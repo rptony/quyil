@@ -7,18 +7,32 @@ import (
 	"time"
 
 	"github.com/rptony/quyil/internal/content"
+	"github.com/rptony/quyil/internal/database"
 )
 
 type Service struct {
 	db      *sql.DB
 	baseURL string
+	queries *database.SitemapQueries
 }
 
-func NewService(db *sql.DB, baseURL string) *Service {
+func NewService(db *sql.DB, baseURL string) (*Service, error) {
+	// Load and prepare queries
+	q, err := database.NewQueries()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load queries: %w", err)
+	}
+	
+	sitemapQueries, err := q.GetSitemapQueries(db)
+	if err != nil {
+		return nil, fmt.Errorf("failed to prepare sitemap queries: %w", err)
+	}
+	
 	return &Service{
 		db:      db,
 		baseURL: baseURL,
-	}
+		queries: sitemapQueries,
+	}, nil
 }
 
 // URLSet represents the sitemap XML structure
@@ -60,14 +74,8 @@ func (s *Service) GenerateMainSitemap() (*URLSet, error) {
 		Priority:   1.0,
 	})
 
-	// Get all published content
-	query := `
-		SELECT slug, type, route_path, updated_at, is_syndicated
-		FROM content 
-		WHERE published = true
-		ORDER BY updated_at DESC`
-
-	rows, err := s.db.Query(query)
+	// Get all published content using prepared statement
+	rows, err := s.queries.GetAllContent.Query()
 	if err != nil {
 		return nil, fmt.Errorf("failed to query content: %w", err)
 	}
@@ -139,14 +147,8 @@ func (s *Service) GenerateMainSitemap() (*URLSet, error) {
 func (s *Service) GenerateBlogSitemap() (*URLSet, error) {
 	urls := []URL{}
 
-	// Get all published blog posts
-	query := `
-		SELECT slug, route_path, updated_at
-		FROM content 
-		WHERE published = true AND type = 'blog' AND is_syndicated = false
-		ORDER BY updated_at DESC`
-
-	rows, err := s.db.Query(query)
+	// Get all published blog posts using prepared statement
+	rows, err := s.queries.GetBlogPosts.Query()
 	if err != nil {
 		return nil, fmt.Errorf("failed to query blog content: %w", err)
 	}
@@ -192,14 +194,8 @@ func (s *Service) GenerateBlogSitemap() (*URLSet, error) {
 func (s *Service) GeneratePageSitemap() (*URLSet, error) {
 	urls := []URL{}
 
-	// Get all published pages
-	query := `
-		SELECT slug, route_path, updated_at
-		FROM content 
-		WHERE published = true AND type = 'page' AND is_syndicated = false
-		ORDER BY updated_at DESC`
-
-	rows, err := s.db.Query(query)
+	// Get all published pages using prepared statement
+	rows, err := s.queries.GetPages.Query()
 	if err != nil {
 		return nil, fmt.Errorf("failed to query page content: %w", err)
 	}
@@ -252,14 +248,9 @@ func (s *Service) GenerateSitemapIndex() (*SitemapIndex, error) {
 		},
 	}
 
-	// Get the most recent update time for lastmod
-	query := `
-		SELECT MAX(updated_at) 
-		FROM content 
-		WHERE published = true AND is_syndicated = false`
-
+	// Get the most recent update time for lastmod using prepared statement
 	var lastMod sql.NullTime
-	err := s.db.QueryRow(query).Scan(&lastMod)
+	err := s.queries.GetLastModified.QueryRow().Scan(&lastMod)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, fmt.Errorf("failed to get last modification time: %w", err)
 	}
@@ -281,13 +272,8 @@ func (s *Service) GenerateSitemapIndex() (*SitemapIndex, error) {
 
 // GetContentCount returns the total number of published, non-syndicated content items
 func (s *Service) GetContentCount() (int, error) {
-	query := `
-		SELECT COUNT(*) 
-		FROM content 
-		WHERE published = true AND is_syndicated = false`
-
 	var count int
-	err := s.db.QueryRow(query).Scan(&count)
+	err := s.queries.GetContentCount.QueryRow().Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count content: %w", err)
 	}

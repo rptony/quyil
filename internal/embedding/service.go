@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rptony/quyil/internal/config"
+	"github.com/rptony/quyil/internal/database"
 	"github.com/sashabaranov/go-openai"
 )
 
@@ -37,14 +38,27 @@ type Service struct {
 	config  config.EmbeddingConfig
 	openai  *openai.Client
 	enabled bool
+	queries *database.EmbeddingQueries
 }
 
 // NewService creates a new embedding service
-func NewService(db *sql.DB, cfg config.EmbeddingConfig) *Service {
+func NewService(db *sql.DB, cfg config.EmbeddingConfig) (*Service, error) {
+	// Load and prepare queries
+	q, err := database.NewQueries()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load queries: %w", err)
+	}
+	
+	embeddingQueries, err := q.GetEmbeddingQueries(db)
+	if err != nil {
+		return nil, fmt.Errorf("failed to prepare embedding queries: %w", err)
+	}
+
 	s := &Service{
 		db:      db,
 		config:  cfg,
 		enabled: cfg.Enabled,
+		queries: embeddingQueries,
 	}
 
 	// Initialize OpenAI client if enabled and configured
@@ -56,7 +70,7 @@ func NewService(db *sql.DB, cfg config.EmbeddingConfig) *Service {
 		s.enabled = false
 	}
 
-	return s
+	return s, nil
 }
 
 // IsEnabled returns whether the embedding service is enabled and configured
@@ -117,17 +131,8 @@ func (s *Service) StoreContentChunkEmbedding(contentID string, chunkIndex int, e
 	// Convert Vector to string format that pgvector expects: [0.1,0.2,0.3,...]
 	vectorStr := s.VectorToString(embedding)
 
-	// Insert or update embedding for this specific chunk
-	query := `
-		INSERT INTO content_vectors (content_id, chunk_index, embedding, chunk_text, total_chunks)
-		VALUES ($1, $2, $3::vector, $4, $5)
-		ON CONFLICT (content_id, chunk_index) 
-		DO UPDATE SET 
-			embedding = EXCLUDED.embedding,
-			chunk_text = EXCLUDED.chunk_text,
-			total_chunks = EXCLUDED.total_chunks`
-
-	_, err := s.db.Exec(query, contentID, chunkIndex, vectorStr, chunkText, totalChunks)
+	// Use prepared statement to insert or update embedding
+	_, err := s.queries.StoreVector.Exec(contentID, chunkIndex, vectorStr, chunkText, totalChunks)
 	if err != nil {
 		return fmt.Errorf("failed to store chunk embedding: %w", err)
 	}
@@ -141,8 +146,7 @@ func (s *Service) DeleteContentEmbeddings(contentID string) error {
 		return nil // Silently skip if not enabled
 	}
 
-	query := `DELETE FROM content_vectors WHERE content_id = $1`
-	_, err := s.db.Exec(query, contentID)
+	_, err := s.queries.DeleteVector.Exec(contentID)
 	if err != nil {
 		return fmt.Errorf("failed to delete embeddings for content %s: %w", contentID, err)
 	}
@@ -209,23 +213,11 @@ func (s *Service) SimilaritySearch(ctx context.Context, query string, limit int)
 	// Convert query embedding to string format
 	queryVectorStr := s.VectorToString(queryEmbedding)
 
-	// Perform similarity search using cosine distance (lower distance = more similar)
-	searchQuery := `
-		SELECT 
-			content_id, 
-			(embedding <#> $1::vector) as distance,
-			chunk_index,
-			chunk_text,
-			total_chunks
-		FROM content_vectors
-		WHERE (embedding <#> $1::vector) < 0.5
-		ORDER BY (embedding <#> $1::vector) ASC
-		LIMIT $2`
-
 	fmt.Printf("Executing similarity search query with vector length: %d chars\n", len(queryVectorStr))
 	fmt.Printf("Query vector first 100 chars: %s...\n", queryVectorStr[:100])
 
-	rows, err := s.db.Query(searchQuery, queryVectorStr, limit)
+	// Use prepared statement for similarity search
+	rows, err := s.queries.SimilaritySearch.Query(queryVectorStr, limit)
 	if err != nil {
 		return nil, fmt.Errorf("failed to perform similarity search: %w", err)
 	}
@@ -344,9 +336,8 @@ func (s *Service) RegenerateAllEmbeddings(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("embedding service is not enabled")
 	}
 
-	// Get all content
-	query := `SELECT id, title, markdown FROM content WHERE published = true`
-	rows, err := s.db.Query(query)
+	// Get all content using prepared statement
+	rows, err := s.queries.GetAllContent.Query()
 	if err != nil {
 		return 0, fmt.Errorf("failed to fetch content for embedding regeneration: %w", err)
 	}
